@@ -388,7 +388,7 @@ fn show_status(ui: &mut egui::Ui, model: &mut Model) {
         .on_hover_text(FILES_TOOLTIP);
         ui.separator();
         ui.weak(format!(
-            "Backend: {:?}",
+            "Backend: {}",
             recording.map_or("None".to_owned(), |r| r.backend.to_string())
         ))
         .on_hover_text(BACKEND_TOOLTIP);
