@@ -104,6 +104,11 @@ pub struct Recording {
     pub diagnostics: Vec<String>,
     #[serde(skip)]
     active: BTreeMap<u32, u64>,
+    /// Exited, never-parented record ids per pid, oldest first. Feeds the
+    /// adoption lookup in `Event::Fork` so it is a map lookup, not a rescan
+    /// of every process. Runtime-only, like `active`.
+    #[serde(skip)]
+    exited_orphans: BTreeMap<u32, Vec<u64>>,
     #[serde(skip)]
     next_id: u64,
 }
@@ -163,6 +168,9 @@ impl Recording {
             complete: false,
             diagnostics: vec![],
             active: BTreeMap::new(),
+            exited_orphans: BTreeMap::new(),
+            // Monotonic source of record ids — the keys of `processes`. Unlike
+            // pids, ids are unique and never reused within a recording.
             next_id: 1,
         }
     }
@@ -223,19 +231,28 @@ impl Recording {
                 thread,
             } => {
                 let parent_id = self.ensure(parent, time);
-                // A child can run and exit before the parent's clone return is printed.
-                let existing = self.active.get(&child).copied().or_else(|| {
-                    self.processes
-                        .values()
-                        .rev()
-                        .find(|p| {
-                            p.pid == child
-                                && p.parent.is_none()
-                                && p.start_ns >= time
-                                && p.id != parent_id
-                        })
-                        .map(|p| p.id)
-                });
+                // A child can run and exit before the parent's clone return is
+                // printed — deterministic under vfork (the parent is suspended
+                // inside the syscall until the child execs or _exit()s), and a
+                // scheduling race under plain fork. exited_orphans indexes
+                // exactly those exited-but-unlinked records per pid, so adoption
+                // is a lookup rather than a rescan of every process; the guards
+                // reject stale records of reused pids.
+                let mut existing = self.active.get(&child).copied();
+                if existing.is_none() {
+                    if let Some(idx) = self.exited_orphans.get(&child).and_then(|orphans| {
+                        orphans
+                            .iter()
+                            .rposition(|id| *id != parent_id && self.processes[id].start_ns >= time)
+                    }) {
+                        let mut orphans = self.exited_orphans.remove(&child).unwrap();
+                        let id = orphans.remove(idx);
+                        if !orphans.is_empty() {
+                            self.exited_orphans.insert(child, orphans);
+                        }
+                        existing = Some(id);
+                    }
+                }
                 let id = existing.unwrap_or_else(|| self.ensure(child, time));
                 let inherited = self.processes[&parent_id].cwd.clone();
                 let p = self.processes.get_mut(&id).unwrap();
@@ -268,10 +285,14 @@ impl Recording {
             }
             Event::Exit { time, pid, status } => {
                 let id = self.ensure(pid, time);
+                let unparented = self.processes[&id].parent.is_none();
                 let p = self.processes.get_mut(&id).unwrap();
                 p.end_ns = Some(time.max(p.start_ns));
                 p.exit = Some(status);
                 self.active.remove(&pid);
+                if unparented {
+                    self.exited_orphans.entry(pid).or_default().push(id);
+                }
             }
             Event::File {
                 time,
