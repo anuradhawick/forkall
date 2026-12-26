@@ -239,19 +239,19 @@ impl Recording {
                 // is a lookup rather than a rescan of every process; the guards
                 // reject stale records of reused pids.
                 let mut existing = self.active.get(&child).copied();
-                if existing.is_none() {
-                    if let Some(idx) = self.exited_orphans.get(&child).and_then(|orphans| {
+                if existing.is_none()
+                    && let Some(idx) = self.exited_orphans.get(&child).and_then(|orphans| {
                         orphans
                             .iter()
                             .rposition(|id| *id != parent_id && self.processes[id].start_ns >= time)
-                    }) {
-                        let mut orphans = self.exited_orphans.remove(&child).unwrap();
-                        let id = orphans.remove(idx);
-                        if !orphans.is_empty() {
-                            self.exited_orphans.insert(child, orphans);
-                        }
-                        existing = Some(id);
+                    })
+                {
+                    let mut orphans = self.exited_orphans.remove(&child).unwrap();
+                    let id = orphans.remove(idx);
+                    if !orphans.is_empty() {
+                        self.exited_orphans.insert(child, orphans);
                     }
+                    existing = Some(id);
                 }
                 let id = existing.unwrap_or_else(|| self.ensure(child, time));
                 let inherited = self.processes[&parent_id].cwd.clone();
