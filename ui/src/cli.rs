@@ -128,6 +128,7 @@ fn capture(output: &Path, command: &[String], options: CaptureOptions) -> i32 {
             }
         }
     }
+    recording.finalize();
     for note in &recording.diagnostics {
         eprintln!("{note}");
     }

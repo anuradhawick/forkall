@@ -150,6 +150,7 @@ impl Model {
                     }) => {
                         recording.complete = success;
                         recording.diagnostics = diagnostics;
+                        recording.finalize();
                         self.status = if success {
                             "Recording completed"
                         } else {
@@ -162,6 +163,7 @@ impl Model {
                     Err(std::sync::mpsc::TryRecvError::Empty) => break,
                     Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                         finished = true;
+                        recording.finalize();
                         self.status = "Collector disconnected".into();
                         break;
                     }

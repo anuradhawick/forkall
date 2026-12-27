@@ -367,7 +367,23 @@ impl Recording {
                 "invalid process data",
             ));
         }
+        r.finalize();
         Ok(r)
+    }
+
+    pub fn finalize(&mut self) {
+        let end = self
+            .processes
+            .values()
+            .filter_map(|p| p.end_ns)
+            .max()
+            .unwrap_or(self.duration_ns);
+        if let Some(memory) = &mut self.memory {
+            for sample in &mut memory.samples {
+                sample.at_ns = sample.at_ns.min(end);
+            }
+        }
+        self.duration_ns = end;
     }
 
     pub fn demo() -> Self {
