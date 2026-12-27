@@ -5,7 +5,7 @@ mod preferences;
 mod timeline;
 
 pub(crate) use controls::Controls;
-use preferences::Preferences;
+pub(crate) use preferences::{Preferences, Recents};
 pub(crate) use timeline::TimelineState;
 
 use fork_all_core::{capture::Capture, model::Recording, preparation::Preparation};

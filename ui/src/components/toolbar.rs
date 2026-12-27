@@ -1,4 +1,9 @@
-use crate::{desktop, format::format_time, icons, model::Model};
+use crate::{
+    desktop,
+    format::format_time,
+    icons,
+    model::{Model, Preferences, Recents},
+};
 use eframe::egui::{self, Id};
 use std::path::Path;
 
@@ -15,6 +20,7 @@ const SAVE_TOOLTIP: &str =
     "Save recording — choose a .fall file. Available when capture has stopped.";
 const OPEN_TOOLTIP: &str =
     "Open recording — choose a saved .fall file. Available when capture has stopped.";
+const RECENTS_TOOLTIP: &str = "Recently opened recordings.";
 const DURATION_TOOLTIP: &str =
     "Elapsed time covered by captured events, including hidden or filtered tasks.";
 const TASKS_TOOLTIP: &str = "Total captured tasks, including processes and threads.";
@@ -44,7 +50,7 @@ const STOP_TOOLTIP: &str = concat!(
 );
 
 pub fn show(ui: &mut egui::Ui, model: &mut Model) {
-    show_header(ui, &model.status, &mut model.preferences.theme);
+    show_header(ui, model);
     ui.add_space(6.);
     ui.separator();
     show_command(ui, model);
@@ -54,7 +60,7 @@ pub fn show(ui: &mut egui::Ui, model: &mut Model) {
     show_status(ui, model);
 }
 
-fn show_header(ui: &mut egui::Ui, status: &str, theme: &mut egui::ThemePreference) {
+fn show_header(ui: &mut egui::Ui, model: &mut Model) {
     let logo = logo(ui.ctx());
     let size = ui.text_style_height(&egui::TextStyle::Heading) * 3.0;
 
@@ -69,8 +75,9 @@ fn show_header(ui: &mut egui::Ui, status: &str, theme: &mut egui::ThemePreferenc
             ui.weak("BUILD PROFILER");
 
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                theme_button(ui, theme);
-                ui.label(status).on_hover_text(STATUS_TOOLTIP);
+                theme_button(ui, &mut model.preferences.theme);
+                recents_button(ui, model);
+                ui.label(&model.status).on_hover_text(STATUS_TOOLTIP);
             });
 
             if response.clicked() {
@@ -419,6 +426,7 @@ fn pick_recording(model: &mut Model) {
     if let Some(path) = dialog.pick_file() {
         // Save the path (possibly new)
         model.preferences.last_recording_directory = path.parent().map(Path::to_path_buf);
+        let _ = Preferences::add_recents(path.to_str().unwrap());
         model.open_recording(&path);
     }
 }
@@ -435,6 +443,7 @@ fn save_recording(model: &mut Model) {
         path.set_extension("fall");
     }
     model.save_recording(&path);
+    let _ = Preferences::add_recents(path.to_str().unwrap());
 }
 
 fn theme_button(ui: &mut egui::Ui, theme: &mut egui::ThemePreference) {
@@ -451,6 +460,68 @@ fn theme_button(ui: &mut egui::Ui, theme: &mut egui::ThemePreference) {
         *theme = next;
         ui.ctx().set_theme(next);
     }
+}
+
+fn recents_button(ui: &mut egui::Ui, model: &mut Model) {
+    let button_response = icons::button(
+        ui,
+        true,
+        icons::RECENTS,
+        "Recent recordings",
+        RECENTS_TOOLTIP,
+    );
+
+    let cache_id = ui.scope_id();
+
+    if button_response.clicked() {
+        let recents = Preferences::get_recents().unwrap_or_default();
+        ui.data_mut(|d| d.insert_temp(cache_id, recents));
+    }
+
+    egui::Popup::menu(&button_response)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.set_min_width(220.0);
+            ui.set_max_width(220.0);
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+
+            let recents = ui
+                .data(|d| d.get_temp::<Recents>(cache_id))
+                .unwrap_or_default();
+
+            egui::ScrollArea::vertical()
+                .max_height(200.0)
+                .show(ui, |ui| {
+                    for project in &recents.paths {
+                        let text_hover = project.to_string_lossy();
+                        let text_display =
+                            project.file_name().unwrap_or_default().to_string_lossy();
+                        if ui
+                            .selectable_label(false, text_display)
+                            .on_hover_text(text_hover)
+                            .clicked()
+                        {
+                            if project.exists() {
+                                model.open_recording(project);
+                            } else {
+                                model.status = "File does not exist".to_owned();
+                            }
+                            ui.close();
+                        }
+                    }
+                });
+
+            if recents.paths.is_empty() {
+                ui.label("No recent projects to load");
+            } else {
+                ui.separator();
+
+                if ui.button("Clear Recent List").clicked() {
+                    let _ = Preferences::clear_recents();
+                    ui.close();
+                }
+            }
+        });
 }
 
 fn logo(ctx: &egui::Context) -> egui::TextureHandle {

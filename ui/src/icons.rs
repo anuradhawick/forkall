@@ -16,6 +16,7 @@ pub const ADD: char = '\u{e145}'; // add
 pub const THEME_SYSTEM: char = '\u{e30a}'; // computer
 pub const THEME_LIGHT: char = '\u{e518}'; // light_mode
 pub const THEME_DARK: char = '\u{e51c}'; // dark_mode
+pub const RECENTS: char = '\u{e889}'; // history
 pub const EXAMPLE: char = '\u{ea4b}'; // science
 
 pub fn install(ctx: &egui::Context) {
